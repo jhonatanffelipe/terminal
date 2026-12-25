@@ -28,7 +28,7 @@ O prompt tem três temas. Troque com o comando `tema`:
 
 ## Instalar
 
-1. Baixe o `Terminal.apk` em [Releases](../../releases).
+1. Baixe o [**Terminal.apk**](https://github.com/jhonatanffelipe/terminal/raw/download/Terminal.apk) (91 MB).
 2. Abra o arquivo no tablet e permita a instalação de fontes desconhecidas.
 3. Na primeira abertura, espere o Ubuntu ser preparado. Depois rode `sudo apt update`.
 
