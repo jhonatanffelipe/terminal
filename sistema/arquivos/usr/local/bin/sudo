@@ -1,0 +1,14 @@
+#!/bin/sh
+# Aqui você já é root (via proot): o sudo só repassa o comando.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -u|-g|-p|-C|-h) shift 2 ;;
+    -i|-s) shift; [ $# -eq 0 ] && exec "${SHELL:-/usr/bin/zsh}"; break ;;
+    -v|-k|-K) exit 0 ;;
+    --) shift; break ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+[ $# -eq 0 ] && { echo "uso: sudo comando"; exit 1; }
+exec env "$@"
