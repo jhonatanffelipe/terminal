@@ -63,7 +63,7 @@ scripts/4-apk.sh      # compila e assina
 
 ## Testes
 
-A parte nativa foi testada em uma máquina virtual ARM64, como usuário comum e com bloqueios de chamadas de sistema parecidos com os do Android: abertura do zsh, `git commit`, instalação e remoção de pacotes e execução do Node. Os prints são renderizações da saída desse mesmo Ubuntu. A interface Android ainda precisa ser validada em mais aparelhos.
+A parte nativa foi testada em uma máquina virtual ARM64, como usuário comum e com bloqueios de chamadas de sistema parecidos com os do Android: abertura do zsh, `git commit`, instalação e remoção de pacotes e execução do Node. Os prints são renderizações da saída desse mesmo Ubuntu. A interface Android ainda não foi testada em um tablet.
 
 ## Tecnologias
 
