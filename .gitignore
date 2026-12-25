@@ -1,0 +1,7 @@
+build/
+*.apk
+*.jks
+*.idsig
+app/assets/
+app/out/
+app/lib/
