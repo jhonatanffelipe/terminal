@@ -20,7 +20,10 @@ import android.content.res.ColorStateList;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -29,37 +32,38 @@ import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 import com.termux.view.TerminalView;
 import com.termux.view.TerminalViewClient;
 
 import java.util.ArrayList;
-import java.util.Properties;
 
 public final class MainActivity extends Activity implements TerminalSessionClient, TerminalViewClient {
 
     static MainActivity instance;
 
-    // Paleta Dracula
-    static final int BG = 0xff282a36, BAR = 0xff21222c, LINE = 0xff44475a, FG = 0xfff8f8f2,
-        COMMENT = 0xff6272a4, PURPLE = 0xffbd93f9, PINK = 0xffff79c6;
+    private Tema tema;
+    // Cores da interface, do tema em uso
+    private int BG, BAR, LINE, FG, COMMENT, ACCENT;
 
     private SharedPreferences prefs;
     private TerminalView term;
     private LinearLayout root, tabs, keys;
     private HorizontalScrollView tabScroll;
-    private View installer;
+    private FrameLayout overlay;
     private ProgressBar bar;
     private TextView installText;
     private int fontSize;
@@ -73,10 +77,19 @@ public final class MainActivity extends Activity implements TerminalSessionClien
 
     @Override
     protected void onCreate(Bundle b) {
+        prefs = getSharedPreferences("prefs", MODE_PRIVATE);
+        tema = Tema.por(this, prefs.getString("cores", "dracula"));
+        if (tema == null) tema = Tema.todos(this).get(0);
+        if (tema.claro) setTheme(R.style.Claro);
         super.onCreate(b);
         instance = this;
-        prefs = getSharedPreferences("prefs", MODE_PRIVATE);
-        applyDracula();
+        BG = tema.fundo; BAR = tema.barra; LINE = tema.linha; FG = tema.texto; COMMENT = tema.apagado; ACCENT = tema.destaque;
+        tema.aplicar();
+        for (TerminalSession s : sessions()) if (s.getEmulator() != null) s.getEmulator().mColors.reset();
+        getWindow().setStatusBarColor(BAR);
+        getWindow().setNavigationBarColor(BAR);
+        getWindow().getDecorView().setSystemUiVisibility(tema.claro
+            ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
         fontSize = prefs.getInt("font", dp(15));
         uiFont = Typeface.createFromAsset(getAssets(), "fonts/jetbrains.ttf");
 
@@ -96,14 +109,18 @@ public final class MainActivity extends Activity implements TerminalSessionClien
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, -1);
         tp.setMargins(dp(10), dp(8), dp(10), dp(4));
         center.addView(term, tp);
-        installer = buildInstaller();
-        center.addView(installer, new FrameLayout.LayoutParams(-1, -1));
         root.addView(center, new LinearLayout.LayoutParams(-1, 0, 1));
 
         buildKeys();
-        setContentView(root);
-
-        if (Rootfs.installed(this)) ready(); else install();
+        FrameLayout all = new FrameLayout(this);
+        all.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(BG);
+        overlay.setClickable(true);
+        overlay.setVisibility(View.GONE);
+        all.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(all);
+        advance();
     }
 
     @Override
@@ -118,50 +135,162 @@ public final class MainActivity extends Activity implements TerminalSessionClien
         if (term != null) term.onScreenUpdated();
     }
 
-    private void applyDracula() {
-        Properties p = new Properties();
-        p.setProperty("background", "#282a36");
-        p.setProperty("foreground", "#f8f8f2");
-        p.setProperty("cursor", "#ff79c6");
-        String[] c = {"#21222c", "#ff5555", "#50fa7b", "#f1fa8c", "#bd93f9", "#ff79c6", "#8be9fd", "#f8f8f2",
-            "#6272a4", "#ff6e6e", "#69ff94", "#ffffa5", "#d6acff", "#ff92df", "#a4ffff", "#ffffff"};
-        for (int i = 0; i < c.length; i++) p.setProperty("color" + i, c[i]);
-        TerminalColors.COLOR_SCHEME.updateWith(p);
-    }
-
     private Typeface font() {
         return Typeface.createFromAsset(getAssets(), prefs.getBoolean("fira", false) ? "fonts/fira.ttf" : "fonts/jetbrains.ttf");
+    }
+
+    private boolean keyboardShown;
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        // Abre o teclado uma vez, quando a janela já pode recebê-lo.
+        View f = getCurrentFocus();
+        if (!has || keyboardShown || f == null || (f == term && overlay.getVisibility() == View.VISIBLE)) return;
+        keyboardShown = true;
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(f, 0);
     }
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     // ── instalação ─────────────────────────────────────────────────────
 
-    private View buildInstaller() {
+    /** Primeira abertura: nome, cores, Ubuntu. Cada etapa só aparece se ainda faltar. */
+    private void advance() {
+        if (!prefs.contains("usuario")) showName();
+        else if (!prefs.contains("cores")) showThemes(true);
+        else if (!Rootfs.installed(this)) install();
+        else ready();
+    }
+
+    private LinearLayout page(String title, String subtitle) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setGravity(Gravity.CENTER);
-        l.setBackgroundColor(BG);
-        l.setClickable(true);
-        TextView t = text("Preparando o Ubuntu", 22, FG);
+        l.setPadding(dp(24), dp(24), dp(24), dp(24));
+        TextView t = text(title, 22, FG);
+        t.setGravity(Gravity.CENTER);
         l.addView(t);
-        installText = text("Só na primeira vez. Leva cerca de um minuto.", 14, COMMENT);
-        installText.setGravity(Gravity.CENTER);
-        installText.setPadding(dp(24), dp(8), dp(24), dp(20));
-        l.addView(installText);
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        bar.setProgressTintList(ColorStateList.valueOf(PURPLE));
-        l.addView(bar, new LinearLayout.LayoutParams(dp(280), -2));
-        l.setVisibility(View.GONE);
+        TextView s = text(subtitle, 14, COMMENT);
+        s.setGravity(Gravity.CENTER);
+        s.setPadding(0, dp(8), 0, dp(20));
+        l.addView(s);
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.addView(l, new FrameLayout.LayoutParams(-1, -2));
+        overlay.removeAllViews();
+        overlay.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        overlay.setVisibility(View.VISIBLE);
         return l;
     }
+
+    private void showName() {
+        LinearLayout l = page("Como você quer ser chamado?", "O nome aparece no terminal e na sua pasta do Ubuntu.");
+        final EditText e = new EditText(this);
+        e.setTypeface(uiFont);
+        e.setTextSize(18);
+        e.setTextColor(FG);
+        e.setHintTextColor(COMMENT);
+        e.setHint("seu nome");
+        e.setSingleLine(true);
+        e.setGravity(Gravity.CENTER);
+        e.setBackgroundTintList(ColorStateList.valueOf(ACCENT));
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        e.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        String old = Rootfs.usuarioInstalado(this);
+        if (old != null && !old.equals("usuario")) e.setText(old);
+        l.addView(e, new LinearLayout.LayoutParams(dp(300), -2));
+        final TextView info = text("", 13, COMMENT);
+        info.setGravity(Gravity.CENTER);
+        info.setPadding(0, dp(10), 0, dp(16));
+        l.addView(info);
+        final TextView go = solid("Continuar");
+        l.addView(go, new LinearLayout.LayoutParams(dp(200), dp(48)));
+        final Runnable check = new Runnable() { @Override public void run() {
+            String n = Rootfs.normalizar(e.getText().toString());
+            boolean bad = !n.isEmpty() && Rootfs.reservado(MainActivity.this, n);
+            info.setText(n.isEmpty() ? "Use letras e números" : bad ? "O Ubuntu já usa \"" + n + "\". Escolha outro." : "Sua pasta: /home/" + n);
+            go.setEnabled(!n.isEmpty() && !bad);
+            go.setAlpha(go.isEnabled() ? 1f : .4f);
+        } };
+        check.run();
+        e.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) { check.run(); }
+        });
+        final Runnable save = new Runnable() { @Override public void run() {
+            if (!go.isEnabled()) return;
+            prefs.edit().putString("usuario", Rootfs.normalizar(e.getText().toString())).apply();
+            ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(e.getWindowToken(), 0);
+            advance();
+        } };
+        go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { save.run(); } });
+        e.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int a, KeyEvent k) {
+                if (k == null || k.getAction() == KeyEvent.ACTION_DOWN) save.run();
+                return true;
+            }
+        });
+        e.requestFocus();
+        e.setSelection(e.length());
+    }
+
+    private void showThemes(final boolean first) {
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(root.getWindowToken(), 0);
+        LinearLayout l = page("Escolha as cores", "Dá para trocar depois no botão de paleta ou com o comando cores.");
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int cols = m.widthPixels > m.heightPixels || m.widthPixels >= dp(600) ? 3 : 2;
+        int gap = dp(8);
+        int size = Math.min((m.widthPixels - dp(48)) / cols - 2 * gap, dp(260));
+        if (cols == 3) size = Math.max(dp(130), Math.min(size, (m.heightPixels - dp(210)) / 2 - 2 * gap));
+        java.util.List<Tema> all = Tema.todos(this);
+        LinearLayout line = null;
+        for (int i = 0; i < all.size(); i++) {
+            if (i % cols == 0) {
+                line = new LinearLayout(this);
+                line.setGravity(Gravity.CENTER);
+                l.addView(line);
+            }
+            final Tema t = all.get(i);
+            TemaView v = new TemaView(this, t, t.id.equals(tema.id), uiFont, LINE);
+            v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { setTema(t.id); } });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(size, size);
+            p.setMargins(gap, gap, gap, gap);
+            line.addView(v, p);
+        }
+        if (!first) {
+            TextView c = button("Fechar", 15);
+            c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { closeOverlay(); } });
+            l.addView(c, new LinearLayout.LayoutParams(dp(200), dp(48)));
+        }
+    }
+
+    private void setTema(String id) {
+        if (Tema.por(this, id) == null) return;
+        boolean same = prefs.contains("cores") && id.equals(tema.id);
+        prefs.edit().putString("cores", id).apply();
+        if (same) closeOverlay(); else recreate();
+    }
+
+    private void closeOverlay() {
+        overlay.setVisibility(View.GONE);
+        overlay.removeAllViews();
+        focusTerm();
+    }
+
+    private boolean choosingLater() { return overlay.getVisibility() == View.VISIBLE && !sessions().isEmpty(); }
 
     private void install() {
         if (installing) return;
         installing = true;
-        installer.setVisibility(View.VISIBLE);
-        bar.setProgress(0);
+        LinearLayout l = page("Preparando o Ubuntu", "");
+        installText = (TextView) l.getChildAt(1);
+        installText.setText("Só na primeira vez. Leva cerca de um minuto.");
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        l.addView(bar, new LinearLayout.LayoutParams(dp(280), -2));
         final Context app = getApplicationContext();
         new Thread("instalador") {
             @Override public void run() {
@@ -182,10 +311,8 @@ public final class MainActivity extends Activity implements TerminalSessionClien
                     if (isFinishing() || isDestroyed()) return;
                     if (err == null) { ready(); return; }
                     installText.setText("Não deu certo: " + err + "\nToque para tentar de novo.");
-                    installer.setOnClickListener(new View.OnClickListener() {
+                    ((View) installText.getParent()).setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
-                            installer.setOnClickListener(null);
-                            installText.setText("Tentando de novo…");
                             install();
                         }
                     });
@@ -195,17 +322,27 @@ public final class MainActivity extends Activity implements TerminalSessionClien
     }
 
     private void ready() {
-        installer.setVisibility(View.GONE);
+        // A permissão vem antes da primeira aba, que já abre no armazenamento do tablet.
+        if (sessions().isEmpty() && !hasStorage() && !prefs.getBoolean("askedStorage", false)) {
+            prefs.edit().putBoolean("askedStorage", true).apply();
+            page("Seus arquivos", "Permita o acesso para o terminal abrir nas pastas do tablet, como Documentos e Download.");
+            askStorage();
+            return;
+        }
+        overlay.setVisibility(View.GONE);
+        overlay.removeAllViews();
         if (sessions().isEmpty()) {
+            try {
+                Rootfs.preparar(this);
+            } catch (Exception e) {
+                Log.e("Terminal", "configuração", e);
+                toast("Falha ao aplicar a configuração: " + e.getMessage());
+            }
             Rootfs.writeGroups(this);
             newTab();
         } else {
             for (TerminalSession s : sessions()) s.updateTerminalSessionClient(this);
             select(Math.min(SessionService.current, sessions().size() - 1));
-        }
-        if (!hasStorage() && !prefs.getBoolean("askedStorage", false)) {
-            prefs.edit().putBoolean("askedStorage", true).apply();
-            askStorage();
         }
     }
 
@@ -219,7 +356,8 @@ public final class MainActivity extends Activity implements TerminalSessionClien
 
     @Override
     public void onRequestPermissionsResult(int code, String[] p, int[] r) {
-        if (hasStorage()) toast("Pronto. Nas novas abas, seus arquivos ficam em /sdcard");
+        if (sessions().isEmpty()) advance();
+        else if (hasStorage()) toast("Pronto. As novas abas abrem no armazenamento do tablet");
     }
 
     // ── abas ───────────────────────────────────────────────────────────
@@ -237,6 +375,10 @@ public final class MainActivity extends Activity implements TerminalSessionClien
         add.setContentDescription("Nova aba");
         add.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { newTab(); } });
         top.addView(add, new LinearLayout.LayoutParams(dp(48), -1));
+        TextView pal = button("\uDB80\uDFD8", 18);
+        pal.setContentDescription("Escolher as cores");
+        pal.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showThemes(false); } });
+        top.addView(pal, new LinearLayout.LayoutParams(dp(48), -1));
         final TextView menu = button("\u2630", 16);
         menu.setContentDescription("Menu");
         menu.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showMenu(v); } });
@@ -287,7 +429,7 @@ public final class MainActivity extends Activity implements TerminalSessionClien
             boolean on = i == SessionService.current;
             LinearLayout tab = new LinearLayout(this);
             tab.setGravity(Gravity.CENTER_VERTICAL);
-            LayerDrawable d = new LayerDrawable(new android.graphics.drawable.Drawable[]{new ColorDrawable(on ? PINK : LINE), new ColorDrawable(on ? BG : BAR)});
+            LayerDrawable d = new LayerDrawable(new android.graphics.drawable.Drawable[]{new ColorDrawable(on ? ACCENT : LINE), new ColorDrawable(on ? BG : BAR)});
             if (on) d.setLayerInset(1, 0, dp(2), 0, 0); else d.setLayerInset(1, 0, 0, dp(1), dp(1));
             tab.setBackground(d);
             String title = s.getTitle();
@@ -320,6 +462,8 @@ public final class MainActivity extends Activity implements TerminalSessionClien
         n.add(0, 4, 0, prefs.getBoolean("fira", false) ? "Usar JetBrains Mono" : "Usar Fira Code");
         n.add(0, 5, 0, keys.getVisibility() == View.VISIBLE ? "Ocultar teclas extras" : "Mostrar teclas extras");
         if (!hasStorage()) n.add(0, 6, 0, "Acessar arquivos do tablet");
+        n.add(0, 9, 0, "Cores…");
+        n.add(0, 10, 0, "Trocar o nome…");
         n.add(0, 7, 0, "Modo de compatibilidade").setCheckable(true).setChecked(prefs.getBoolean("compat", false));
         n.add(0, 8, 0, "Reinstalar o Ubuntu…");
         m.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
@@ -343,6 +487,8 @@ public final class MainActivity extends Activity implements TerminalSessionClien
                         toast("Vale para as novas abas");
                         break;
                     case 8: confirmReinstall(); break;
+                    case 9: showThemes(false); break;
+                    case 10: confirmRename(); break;
                 }
                 return true;
             }
@@ -357,12 +503,30 @@ public final class MainActivity extends Activity implements TerminalSessionClien
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Apagar e reinstalar", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int w) {
-                    for (TerminalSession s : new ArrayList<TerminalSession>(sessions())) kill(s);
-                    sessions().clear();
-                    renderTabs();
-                    stopService(new Intent(MainActivity.this, SessionService.class));
-                    installText.setText("Reinstalando…");
+                    closeAll();
+                    prefs.edit().remove("config").apply();
                     install();
+                }
+            }).show();
+    }
+
+    private void closeAll() {
+        for (TerminalSession s : new ArrayList<TerminalSession>(sessions())) kill(s);
+        sessions().clear();
+        renderTabs();
+        stopService(new Intent(this, SessionService.class));
+    }
+
+    private void confirmRename() {
+        new AlertDialog.Builder(this)
+            .setTitle("Trocar o nome?")
+            .setMessage("As abas abertas serão fechadas. Seus arquivos continuam no lugar, na pasta com o novo nome.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Continuar", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    closeAll();
+                    prefs.edit().remove("usuario").apply();
+                    showName();
                 }
             }).show();
     }
@@ -441,8 +605,8 @@ public final class MainActivity extends Activity implements TerminalSessionClien
     }
 
     private void paintToggles() {
-        ctrlKey.setTextColor(ctrl ? PINK : FG);
-        altKey.setTextColor(alt ? PINK : FG);
+        ctrlKey.setTextColor(ctrl ? ACCENT : FG);
+        altKey.setTextColor(alt ? ACCENT : FG);
     }
 
     // ── componentes ────────────────────────────────────────────────────
@@ -453,6 +617,16 @@ public final class MainActivity extends Activity implements TerminalSessionClien
         t.setTextSize(sp);
         t.setTextColor(color);
         t.setTypeface(uiFont);
+        return t;
+    }
+
+    private TextView solid(String s) {
+        TextView t = text(s, 16, BG);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(ACCENT);
+        g.setCornerRadius(dp(8));
+        t.setBackground(g);
         return t;
     }
 
@@ -469,6 +643,7 @@ public final class MainActivity extends Activity implements TerminalSessionClien
     private void focusTerm() {
         term.requestFocus();
         term.post(new Runnable() { @Override public void run() {
+            if (overlay != null && overlay.getVisibility() == View.VISIBLE) return;
             ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(term, 0);
         } });
     }
@@ -476,7 +651,17 @@ public final class MainActivity extends Activity implements TerminalSessionClien
     // ── TerminalSessionClient ──────────────────────────────────────────
 
     @Override public void onTextChanged(TerminalSession s) { if (s == term.mTermSession) term.onScreenUpdated(); }
-    @Override public void onTitleChanged(TerminalSession s) { renderTabs(); }
+    @Override
+    public void onTitleChanged(TerminalSession s) {
+        String t = s.getTitle();
+        if (t != null && t.startsWith("terminal:cores")) { // comando "cores"
+            if (s == term.mTermSession) {
+                if (t.length() > 15) setTema(t.substring(15)); else showThemes(false);
+            }
+            return;
+        }
+        renderTabs();
+    }
 
     @Override
     public void onSessionFinished(TerminalSession s) {
@@ -524,6 +709,7 @@ public final class MainActivity extends Activity implements TerminalSessionClien
                 case KeyEvent.KEYCODE_T: newTab(); return true;
                 case KeyEvent.KEYCODE_W: if (s != null) closeTab(s); return true;
                 case KeyEvent.KEYCODE_V: paste(); return true;
+                case KeyEvent.KEYCODE_P: showThemes(false); return true;
             }
         }
         if (e.isCtrlPressed() && code == KeyEvent.KEYCODE_TAB && sessions().size() > 1) {
@@ -553,7 +739,7 @@ public final class MainActivity extends Activity implements TerminalSessionClien
 
     @Override public void onEmulatorSet() { }
 
-    @Override public void onBackPressed() { moveTaskToBack(true); }
+    @Override public void onBackPressed() { if (choosingLater()) closeOverlay(); else moveTaskToBack(true); }
 
     @Override public void logError(String t, String m) { Log.e(t, "" + m); }
     @Override public void logWarn(String t, String m) { Log.w(t, "" + m); }

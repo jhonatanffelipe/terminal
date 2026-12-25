@@ -1,0 +1,7 @@
+#!/bin/sh
+# Muda as cores do terminal:  cores  abre a tela de escolha;  cores nord  aplica direto.
+case "$1" in
+  "") printf '\033]0;terminal:cores\007' ;;
+  dracula|nord|onedark|github|latte|solarized) printf '\033]0;terminal:cores:%s\007' "$1" ;;
+  *) echo "uso: cores [dracula|nord|onedark|github|latte|solarized]"; exit 1 ;;
+esac

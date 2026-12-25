@@ -48,7 +48,7 @@ source ~/.config/terminal/listview.zsh
 zinit light zdharma-continuum/fast-syntax-highlighting
 zinit light zsh-users/zsh-autosuggestions
 zinit light zsh-users/zsh-completions
-ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#6272a4'
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=8'
 ZSH_AUTOSUGGEST_STRATEGY=(history completion)
 ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=60
 ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(lv-down lv-up menu-select)
@@ -76,9 +76,11 @@ export PATH="$HOME/.local/bin:$PATH"
 alias ls='eza --icons=auto --group-directories-first'
 alias ll='eza -l --icons=auto --group-directories-first --git'
 alias la='eza -la --icons=auto --group-directories-first --git'
-alias bat='batcat --theme=Dracula'
+alias bat='batcat --theme=ansi'
 
 # Atalhos
 alias g=git
-atlas() { cd ~/www/atlas; }
+atlas() { cd /sdcard/www/atlas 2>/dev/null || cd ~/www/atlas; }
 alias cda=atlas
+
+source ~/.config/terminal/tablet.zsh

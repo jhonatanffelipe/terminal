@@ -1,10 +1,11 @@
 # joker_custom.omp.json reproduzido em zsh puro: mesmas cores, ícones e ordem,
-# sem abrir um processo novo a cada prompt.
+# sem abrir um processo novo a cada prompt. Usa a paleta do app, então acompanha o
+# tema escolhido (a cor 17 é reservada: vale sempre a cor de fundo do tema).
 setopt prompt_subst
 typeset -g _jk_git= _jk_node= _jk_node_bin=
 
 _jk_seg() { # cor-anterior cor texto
-  _jk_out+="%K{$2}%F{$1}"$'\ue0b0'"%F{#282a36}$3"
+  _jk_out+="%K{$2}%F{$1}"$'\ue0b0'"%F{17}$3"
 }
 
 _jk_precmd() {
@@ -23,20 +24,20 @@ _jk_precmd() {
     done
     [[ $b == '(detached)' ]] && b=${oid[1,7]}
   fi
-  typeset -g _jk_out="%F{#bd93f9}"$'\ue0b6'"%K{#bd93f9}%F{#282a36} %n "
-  _jk_seg '#bd93f9' '#ff79c6' " "$'\uf07b'" %1~ "
-  local last='#ff79c6'
+  typeset -g _jk_out="%F{4}"$'\ue0b6'"%K{4}%F{17} %n "
+  _jk_seg 4 5 " "$'\uf07b'" %1~ "
+  local last=5
   if [[ -n $b ]]; then
     local s=
     if [[ -n $up && -n $ah ]]; then
       (( ah )) && s+=" ↑$ah"; (( bh )) && s+=" ↓$bh"
       [[ -z $s ]] && s=" ≡"
     fi
-    _jk_seg $last '#50fa7b' " "$'\ue0a0'" ${b//\%/%%}$s "; last='#50fa7b'
+    _jk_seg $last 2 " "$'\ue0a0'" ${b//\%/%%}$s "; last=2
   fi
   if (( $+commands[node] )); then
     [[ $_jk_node_bin != $commands[node] ]] && { _jk_node_bin=$commands[node]; _jk_node=${$(node --version 2>/dev/null)#v}; }
-    [[ -n $_jk_node ]] && { _jk_seg $last '#8be9fd' " "$'\ue718'" $_jk_node "; last='#8be9fd'; }
+    [[ -n $_jk_node ]] && { _jk_seg $last 6 " "$'\ue718'" $_jk_node "; last=6; }
   fi
   _jk_out+="%k%F{$last}"$'\ue0b0'"%f "
   # O texto vai pronto para o PROMPT; o nome da branch não é reexpandido.

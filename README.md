@@ -7,14 +7,23 @@
 ## O que vem pronto
 
 - **Ubuntu 24.04 ARM64** dentro do APK. `ls`, `cd`, `git`, `curl`, `ssh` e `apt install` funcionam como no PC.
-- **Tema Drácula** com JetBrains Mono ou Fira Code, nas versões Nerd Font.
+- **Seis conjuntos de cores**, três escuros e três claros, escolhidos na primeira abertura. O padrão é o Drácula, com JetBrains Mono ou Fira Code, nas versões Nerd Font.
 - **Sugestões do histórico em lista**, no estilo do PSReadLine: `↓` entra na lista e `→` aceita a sugestão cinza.
 - **Menu do Tab**, para navegar pelas opções com as setas.
-- **Abas**, teclas extras (`Ctrl`, `Alt`, `Esc`, setas), pinça para mudar a fonte e acesso aos arquivos do tablet em `/sdcard`.
+- **Seus arquivos do tablet**: as abas abrem em `/sdcard`, o mesmo lugar que o app Arquivos mostra. A pasta do Ubuntu (`~`) aparece no seletor de arquivos do Android como "Terminal".
+- **Abas**, teclas extras (`Ctrl`, `Alt`, `Esc`, setas) e pinça para mudar a fonte.
 
 | Histórico em lista | Menu do Tab |
 |---|---|
 | ![Lista de sugestões](docs/prints/02-historico.png) | ![Menu de opções](docs/prints/03-menu-tab.png) |
+
+## Cores
+
+![Seis conjuntos de cores](docs/prints/05-cores.png)
+
+Troque pelo botão de paleta, com `Ctrl+Shift+P` ou pelo comando `cores`. Para aplicar direto: `cores dracula`, `nord`, `onedark`, `github`, `latte` ou `solarized`.
+
+## Prompt
 
 O prompt tem três temas. Troque com o comando `tema`:
 
@@ -30,7 +39,7 @@ O prompt tem três temas. Troque com o comando `tema`:
 
 1. Baixe o [**Terminal.apk**](https://github.com/jhonatanffelipe/terminal/raw/download/Terminal.apk) (91 MB).
 2. Abra o arquivo no tablet e permita a instalação de fontes desconhecidas.
-3. Na primeira abertura, espere o Ubuntu ser preparado. Depois rode `sudo apt update`.
+3. Na primeira abertura, escolha seu nome e as cores e espere o Ubuntu ser preparado. Depois rode `sudo apt update`.
 
 Requisitos: Android 8 ou superior, processador ARM64 e cerca de 1 GB livre.
 
@@ -49,6 +58,15 @@ MainActivity (abas, teclas, menu)
 - O `targetSdk` é 28 de propósito: a partir do 29, o Android impede o app de executar programas que ele mesmo gravou, e o `apt install` deixaria de servir.
 - O APK é gerado sem Gradle e sem NDK. A biblioteca JNI usa só `clang` e as estruturas do kernel.
 - O cache do autocomplete é criado no build, o que evita refazê-lo na primeira abertura.
+
+## Onde guardar os projetos
+
+| Lugar | Aparece no app Arquivos | Use para |
+|---|---|---|
+| `/sdcard` (`cd`) | Sim | Documentos, código e repositórios Git |
+| `~` (`cd ~`) | Pelo seletor de arquivos do Android | Projetos com `npm install` e programas compilados |
+
+O armazenamento compartilhado do Android não aceita links simbólicos nem arquivos executáveis, e o `npm install` depende deles.
 
 ## Gerar o APK
 
