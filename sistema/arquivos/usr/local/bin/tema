@@ -1,0 +1,18 @@
+#!/bin/bash
+# Troca o tema do prompt: tema joker | spaceship | ohmyposh
+arq="$HOME/.config/terminal/tema"
+case "$1" in
+  joker|spaceship) ;;
+  ohmyposh)
+    if ! command -v oh-my-posh >/dev/null; then
+      echo "Baixando o Oh My Posh oficial..."
+      curl -fsSL https://ohmyposh.dev/install.sh | bash -s -- -d /usr/local/bin || { echo "Falhou. Verifique a internet."; exit 1; }
+      command -v oh-my-posh >/dev/null || { echo "O Oh My Posh não foi instalado."; exit 1; }
+    fi ;;
+  *) echo "Tema atual: $(cat "$arq" 2>/dev/null || echo joker)"
+     echo "uso: tema joker       visual do seu PowerShell (rápido)"
+     echo "     tema spaceship   visual do guia Unix"
+     echo "     tema ohmyposh    Oh My Posh oficial com o joker_custom.omp.json"; exit 0 ;;
+esac
+echo "$1" > "$arq"
+echo "Tema: $1. Digite  exec zsh  ou abra uma nova aba."

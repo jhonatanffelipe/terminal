@@ -1,0 +1,15 @@
+{
+  "blocks": [
+    {
+      "alignment": "left",
+      "type": "prompt",
+      "segments": [
+        { "type": "session", "style": "diamond", "leading_diamond": "\ue0b6", "background": "#bd93f9", "foreground": "#282a36", "template": " {{ .UserName }} " },
+        { "type": "path", "style": "powerline", "powerline_symbol": "\ue0b0", "background": "#ff79c6", "foreground": "#282a36", "template": " \uf07b {{ .Path }} ", "properties": { "style": "folder" } },
+        { "type": "git", "style": "powerline", "powerline_symbol": "\ue0b0", "background": "#50fa7b", "foreground": "#282a36", "template": " {{ .HEAD }}{{if .BranchStatus }} {{ .BranchStatus }}{{ end }} ", "properties": { "fetch_status": true } },
+        { "type": "node", "style": "powerline", "powerline_symbol": "\ue0b0", "background": "#8be9fd", "foreground": "#282a36", "template": " \ue718 {{ .Full }} ", "properties": { "display_mode": "always" } }
+      ]
+    }
+  ],
+  "version": 2
+}
