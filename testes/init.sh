@@ -1,0 +1,6 @@
+#!/bin/sh
+mount -t proc p /proc; mount -t sysfs s /sys; mount -t devtmpfs d /dev 2>/dev/null; mkdir -p /dev/pts /dev/shm; mount -t devpts -o ptmxmode=666,mode=620 dp /dev/pts; chmod 666 /dev/ptmx /dev/null /dev/tty /dev/zero /dev/urandom /dev/random
+rm -f /dev/ptmx; ln -s pts/ptmx /dev/ptmx; export LD_LIBRARY_PATH=/data
+R=/data/files/ubuntu; export CMD=/data/sandbox
+/data/harness /data/lib/libtermux.so /data/script -- PROOT_TMP_DIR=/data/cache/proot PROOT_L2S_DIR=$R/.l2s PROOT_LOADER=/data/lib/libproot-loader.so PATH=/system/bin $EXTRA -- sandbox /data/lib/libproot.so --kill-on-exit --link2symlink --sysvipc -0 -L -r $R -b /dev -b /dev/urandom:/dev/random -b /proc -b /proc/self/fd:/dev/fd -b /proc/self/fd/0:/dev/stdin -b /proc/self/fd/1:/dev/stdout -b /proc/self/fd/2:/dev/stderr -b /sys -b $R/tmp:/dev/shm -b $R/usr/share/terminal/proc/version:/proc/version -w /home/jhonatan /usr/bin/env -i HOME=/home/jhonatan USER=jhonatan LOGNAME=jhonatan SHELL=/usr/bin/zsh TERM=xterm-256color COLORTERM=truecolor LANG=pt_BR.UTF-8 TZ=America/Sao_Paulo TMPDIR=/tmp PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games /usr/bin/zsh -l
+echo "=== FIM"; sync; echo o > /proc/sysrq-trigger; sleep 9
