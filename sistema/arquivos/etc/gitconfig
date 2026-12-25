@@ -1,0 +1,3 @@
+# O armazenamento do Android mostra os arquivos com outro dono.
+[safe]
+	directory = *

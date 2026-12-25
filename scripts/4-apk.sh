@@ -3,6 +3,7 @@
 # Assinatura: defina CHAVE (arquivo .jks) e SENHA; sem elas, uma chave local é criada.
 set -e; cd "$(dirname "$0")/../app"; O=$PWD/../build; UP=$O/up; mkdir -p assets/fonts
 cp $UP/fontes/patched-fonts/JetBrainsMono/Ligatures/JetBrainsMonoNerdFontMono-Regular.ttf assets/fonts/jetbrains.ttf; cp $UP/fontes/patched-fonts/FiraCode/FiraCodeNerdFontMono-Regular.ttf assets/fonts/fira.ttf
+cp temas.txt assets/; mkdir -p assets/config; A=../sistema/arquivos; cp $A/home/.config/terminal/{joker,listview,tablet}.zsh $A/usr/local/bin/{sudo,tema,cores} $A/etc/gitconfig assets/config/
 CHAVE=${CHAVE:-$O/chave.jks}; SENHA=${SENHA:-terminal}; unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS CFLAGS CPPFLAGS LDFLAGS
 AJ=$UP/sdk/android-35/android.jar; RJ=$UP/sdk/android-28/android.jar
 JD=$(dirname $(find /usr/lib/jvm -name jni.h | head -1)); L=lib/arm64-v8a; rm -rf ./out ./lib; mkdir -p out/gen out/cls out/dex $L

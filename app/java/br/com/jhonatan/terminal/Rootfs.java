@@ -1,6 +1,7 @@
 package br.com.jhonatan.terminal;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.os.Environment;
@@ -18,8 +19,10 @@ import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
@@ -29,7 +32,8 @@ final class Rootfs {
 
     interface Progress { void onProgress(int percent); }
 
-    static final String HOME = "/home/jhonatan";
+    /** Versão dos arquivos de configuração; aumente para atualizar instalações antigas. */
+    private static final int CONFIG = 2;
     private static final long NEEDED = 900L * 1024 * 1024;
 
     static File dir(Context c) { return new File(c.getFilesDir(), "ubuntu"); }
@@ -52,6 +56,128 @@ final class Rootfs {
             raw.close();
         }
         if (!tmp.renameTo(dir(c))) throw new IOException("Não foi possível concluir a instalação.");
+    }
+
+    // ── usuário e configuração ─────────────────────────────────────────
+
+    static String usuario(Context c) {
+        return c.getSharedPreferences("prefs", Context.MODE_PRIVATE).getString("usuario", "usuario");
+    }
+
+    /** Transforma o que foi digitado em nome de usuário do Linux: "João Silva" vira "joao-silva". */
+    static String normalizar(String s) {
+        String n = Normalizer.normalize(s.trim(), Normalizer.Form.NFD).replaceAll("\\p{M}+", "")
+            .toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9_]+", "-").replaceAll("^[-0-9]+", "").replaceAll("-+$", "");
+        return n.length() > 24 ? n.substring(0, 24).replaceAll("-+$", "") : n;
+    }
+
+    private static List<String> linhas(File f) throws IOException {
+        List<String> l = new ArrayList<String>();
+        BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8));
+        String s;
+        while ((s = r.readLine()) != null) l.add(s);
+        r.close();
+        return l;
+    }
+
+    private static String juntar(List<String> l) {
+        StringBuilder b = new StringBuilder();
+        for (String s : l) b.append(s).append('\n');
+        return b.toString();
+    }
+
+    /** O usuário que existe hoje no sistema instalado, ou null. */
+    static String usuarioInstalado(Context c) {
+        try {
+            for (String l : linhas(new File(dir(c), "etc/passwd"))) {
+                String[] f = l.split(":");
+                if (f.length > 5 && f[2].equals("0") && f[5].startsWith("/home/")) return f[0];
+            }
+        } catch (IOException ignored) { }
+        return null;
+    }
+
+    /** Nomes que já pertencem ao próprio Ubuntu. */
+    static boolean reservado(Context c, String nome) {
+        if (nome.equals("root")) return true;
+        try {
+            for (String l : linhas(new File(dir(c), "etc/passwd")))
+                if (l.startsWith(nome + ":") && !l.contains(":/home/" + nome + ":")) return true;
+        } catch (IOException ignored) { }
+        return (" daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc nobody ").contains(" " + nome + " ");
+    }
+
+    /** Aplica o nome escolhido e atualiza a configuração do shell. Rode sem abas abertas. */
+    static void preparar(Context c) throws Exception {
+        String novo = usuario(c), antigo = usuarioInstalado(c);
+        if (antigo != null && !antigo.equals(novo)) renomear(c, antigo, novo);
+        SharedPreferences p = c.getSharedPreferences("prefs", Context.MODE_PRIVATE);
+        if (p.getInt("config", 1) < CONFIG) {
+            atualizar(c, new File(dir(c), "home/" + novo));
+            p.edit().putInt("config", CONFIG).apply();
+        }
+    }
+
+    private static void renomear(Context c, String antigo, String novo) throws Exception {
+        File base = new File(dir(c), "home"), de = new File(base, antigo), para = new File(base, novo);
+        if (de.isDirectory() && !para.exists() && !de.renameTo(para)) throw new IOException("Não foi possível renomear a pasta do usuário.");
+        File pw = new File(dir(c), "etc/passwd");
+        List<String> l = linhas(pw);
+        for (int i = 0; i < l.size(); i++)
+            if (l.get(i).startsWith(antigo + ":") && l.get(i).contains(":/home/" + antigo + ":"))
+                l.set(i, novo + ":x:0:0:" + novo + ":/home/" + novo + ":/usr/bin/zsh");
+        write(pw, juntar(l));
+        String a = "/home/" + antigo + "/", n = "/home/" + novo + "/";
+        religar(new File(para, ".local/share/zinit"), a, n);
+        File dump = new File(para, ".zcompdump");
+        if (dump.exists()) {
+            write(dump, juntar(linhas(dump)).replace(a, n));
+            new File(para, ".zcompdump.zwc").delete();
+        }
+    }
+
+    /** Corrige links simbólicos que apontavam para a pasta com o nome antigo. */
+    private static void religar(File f, String a, String n) {
+        try {
+            if (android.system.OsConstants.S_ISLNK(Os.lstat(f.getPath()).st_mode)) {
+                String alvo = Os.readlink(f.getPath());
+                if (alvo.startsWith(a) && f.delete()) Os.symlink(n + alvo.substring(a.length()), f.getPath());
+                return;
+            }
+        } catch (Exception e) {
+            return;
+        }
+        File[] l = f.listFiles();
+        if (l != null) for (File x : l) if (!x.getName().equals(".git")) religar(x, a, n);
+    }
+
+    private static void copiar(Context c, String asset, File para, int modo) throws Exception {
+        para.getParentFile().mkdirs();
+        InputStream in = c.getAssets().open("config/" + asset);
+        FileOutputStream o = new FileOutputStream(para);
+        byte[] b = new byte[8192];
+        int n;
+        while ((n = in.read(b)) > 0) o.write(b, 0, n);
+        o.close();
+        in.close();
+        Os.chmod(para.getPath(), modo);
+    }
+
+    private static void atualizar(Context c, File home) throws Exception {
+        for (String s : new String[]{"joker.zsh", "listview.zsh", "tablet.zsh"})
+            copiar(c, s, new File(home, ".config/terminal/" + s), 0644);
+        for (String s : new String[]{"cores", "tema", "sudo"})
+            copiar(c, s, new File(dir(c), "usr/local/bin/" + s), 0755);
+        File git = new File(dir(c), "etc/gitconfig");
+        if (!git.exists()) copiar(c, "gitconfig", git, 0644);
+        // No .zshrc só mexe nas linhas conhecidas, para manter o que a pessoa editou.
+        File rc = new File(home, ".zshrc");
+        if (rc.exists()) {
+            String t = juntar(linhas(rc)).replace("STYLE='fg=#6272a4'", "STYLE='fg=8'").replace("batcat --theme=Dracula", "batcat --theme=ansi")
+                .replace("atlas() { cd ~/www/atlas; }", "atlas() { cd /sdcard/www/atlas 2>/dev/null || cd ~/www/atlas; }");
+            if (!t.contains("terminal/tablet.zsh")) t += "\nsource ~/.config/terminal/tablet.zsh\n";
+            write(rc, t);
+        }
     }
 
     // ── tar (ustar + nomes longos do GNU) ──────────────────────────────
@@ -234,7 +360,7 @@ final class Rootfs {
     static String prootPath(Context c) { return c.getApplicationInfo().nativeLibraryDir + "/libproot.so"; }
 
     static String[] args(Context c, boolean storage) {
-        String root = dir(c).getPath();
+        String root = dir(c).getPath(), user = usuario(c), home = "/home/" + user;
         List<String> a = new ArrayList<String>();
         a.add("proot");
         a.add("--kill-on-exit");
@@ -257,12 +383,13 @@ final class Rootfs {
         for (String n : fake)
             if (!readable("/proc/" + n)) bind(a, root + "/usr/share/terminal/proc/" + n + ":/proc/" + n);
         if (storage) bind(a, Environment.getExternalStorageDirectory().getPath() + ":/sdcard");
-        a.add("-w"); a.add(HOME);
+        a.add("-w"); a.add(storage ? "/sdcard" : home);
         a.add("/usr/bin/env");
         a.add("-i");
-        a.add("HOME=" + HOME);
-        a.add("USER=jhonatan");
-        a.add("LOGNAME=jhonatan");
+        a.add("HOME=" + home);
+        a.add("USER=" + user);
+        a.add("LOGNAME=" + user);
+        if (storage) a.add("TERMINAL_INICIO=/sdcard");
         a.add("SHELL=/usr/bin/zsh");
         a.add("TERM=xterm-256color");
         a.add("COLORTERM=truecolor");
